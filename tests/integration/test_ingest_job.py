@@ -1,4 +1,4 @@
-"""Ingest jobs against the integration Postgres database."""
+"""The ingest job against a real Postgres: done, skipped, failed, retried, never lost or doubled."""
 
 from typing import Literal
 
@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from organicpath.config import Settings
 from organicpath.db.ingest_jobs import IngestRepository
-from organicpath.db.models import Document, IngestItem, IngestJob, ParseFailure
+from organicpath.db.models import Chunk, Document, IngestItem, IngestJob, ParseFailure
 from organicpath.db.session import make_engine, make_sessionmaker
 from organicpath.llm.gateway import FakeLLM, LLMError, LLMGateway
 from organicpath.workers.ingest import Pace, ingest_document
@@ -28,6 +28,7 @@ async def no_sleep(seconds: float) -> None:
 
 @pytest.fixture
 async def world(database_url, tmp_path):
+    """A clean database, three files on disk, and everything a job finds in its ctx."""
     settings = Settings(app_env="ci", database_url=database_url, _env_file=None)
     engine = make_engine(settings)
     sessionmaker = make_sessionmaker(engine)
@@ -39,21 +40,22 @@ async def world(database_url, tmp_path):
     (tmp_path / "broken.pdf").write_bytes(b"this is not a pdf")
 
     def record(name: str, **changes) -> dict:
-        return {
+        base = {
             "url": f"https://x.test/{name}",
             "source": "x",
             "licence": "CC BY 4.0",
             "via": "http",
             "path": str(tmp_path / name),
-            "sha256": "0" * 64,
+            "sha256": "0" * 64,  # the job computes the real one from the file
             "status": "downloaded",
-        } | changes
+        }
+        return base | changes
 
     llm = FakeLLM()
     ctx = {
         "settings": settings,
         "sessionmaker": sessionmaker,
-        "http": None,
+        "http": None,  # every file is on disk: nothing is downloaded in these tests
         "pace": Pace(6000, sleep=no_sleep),
         "gateway": LLMGateway([llm], sleep=no_sleep),
         "extract": {"schema": Notice, "prompt": "Fill.", "version": "extract_v1", "chars": 2000},
@@ -82,11 +84,11 @@ async def test_a_document_is_ingested_once_however_often_its_job_runs(world):
     assert await ingest_document(ctx, first) == "done"
     done = await world["item"](first)
     assert (done.status, done.attempts, done.pages, done.error) == ("done", 1, 1, "")
-    assert await ingest_document(ctx, first) == "ignored"
+    assert await ingest_document(ctx, first) == "ignored"  # the same job, delivered twice
 
-    _, (again,) = await world["queue"](world["record"]("fees.md"))
+    _, (again,) = await world["queue"](world["record"]("fees.md"))  # queued a second time
     assert await ingest_document(ctx, again) == "skipped"
-    assert await world["count"](Document) == 1 and llm.calls == 1
+    assert await world["count"](Document) == 1 and llm.calls == 1  # no copy, no second bill
 
     async with ctx["sessionmaker"]() as session:
         document = await session.scalar(select(Document))
@@ -110,7 +112,7 @@ async def test_a_poison_message_goes_to_the_dead_letter_list_without_retries(wor
         progress = await repo.progress(job_id)
         assert progress["status"] == "finished" and progress["counts"]["failed"] == 2
         assert {entry["attempts"] for entry in progress["dead_letter"]} == {1}
-        assert len(await repo.known_ids()) == 1
+        assert len(await repo.known_ids()) == 1  # the unreadable file will not be queued again
         assert len(await repo.failed_records()) == 2
 
 
@@ -118,19 +120,20 @@ async def test_a_temporary_failure_is_retried_and_only_then_given_up(world):
     ctx, llm = world["ctx"], world["llm"]
     _, (item_id,) = await world["queue"](world["record"]("fees.md"))
     llm.script = [LLMError("HTTP 429: slow down", retryable=False)] * 3
-    with pytest.raises(Retry):
+    with pytest.raises(Retry):  # arq will run the job again later
         await ingest_document(ctx, item_id)
     waiting = await world["item"](item_id)
     assert (waiting.status, waiting.attempts) == ("queued", 1) and "429" in waiting.error
-    assert await world["count"](Document) == 1
+    assert await world["count"](Document) == 1  # the parsing is kept: only the model is missing
     async with ctx["sessionmaker"]() as session:
         assert await IngestRepository(session).open_item_ids() == [item_id]
 
     with pytest.raises(Retry):
         await ingest_document(ctx, item_id)
-    assert await ingest_document(ctx, item_id) == "failed"
+    assert await ingest_document(ctx, item_id) == "failed"  # the third and last try
     assert "gave up after 3 tries" in (await world["item"](item_id)).error
 
+    # Later the model is back. (A new gateway stands in for the circuit breaker's cooldown.)
     _, (later,) = await world["queue"](world["record"]("fees.md"))
     llm.script = [GOOD]
     ctx["gateway"] = LLMGateway([llm], sleep=no_sleep)
@@ -141,10 +144,28 @@ async def test_a_temporary_failure_is_retried_and_only_then_given_up(world):
 async def test_a_document_that_keeps_killing_the_worker_is_given_up(world):
     ctx = world["ctx"]
     _, (item_id,) = await world["queue"](world["record"]("fees.md"))
-    async with ctx["sessionmaker"]() as session:
+    async with ctx["sessionmaker"]() as session:  # as if three workers started it and died
         item = await session.get(IngestItem, item_id)
         item.status, item.attempts = "running", 3
         await session.commit()
     assert await ingest_document(ctx, item_id) == "failed"
     assert "never finished" in (await world["item"](item_id)).error
-    assert await world["count"](Document) == 0
+    assert await world["count"](Document) == 0  # it was not touched a fourth time
+
+
+async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_later(world):
+    ctx, llm = world["ctx"], world["llm"]
+    _, (first,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = ["not json"] * 3  # the model never produces a valid record
+    assert await ingest_document(ctx, first) == "failed"
+    assert (await world["item"](first)).error.startswith("extract: ")
+    chunks = await world["count"](Chunk)
+    assert chunks >= 1  # no record, but the text can still be searched
+
+    _, (again,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = [GOOD]  # a later run succeeds: the chunks copy the new record, none is added
+    assert await ingest_document(ctx, again) == "done"
+    async with ctx["sessionmaker"]() as session:
+        chunk = await session.scalar(select(Chunk))
+    assert chunk.metadata_["kind"] == "circular" and chunk.page_no == 1
+    assert await world["count"](Chunk) == chunks
