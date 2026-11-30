@@ -601,3 +601,74 @@ The first extraction attempt encountered a database connection-closed error. I r
 ### One thing that went wrong today, and how I fixed it
 
 The worker was killed while processing documents, leaving two items running. I restarted the worker, waited for the visibility timeout, and confirmed that processing finished without duplicate document IDs.
+
+## D11 · Chunking: two strategies
+
+<!-- chunks:start -->
+| | fixed | structure |
+|---|---|---|
+| Documents | 17 | 17 |
+| Chunks | 410 | 705 |
+| Parents (bigger context) | 0 | 106 |
+| Tokens in all chunks | 159,716 | 136,254 |
+| Smallest | 63 | 1 |
+| 10% are below | 395 | 35 |
+| Median | 398 | 149 |
+| 90% are below | 399 | 408 |
+| Largest | 399 | 1,053 |
+| Tiny (under 20 tokens) | 0 | 25 |
+| Over the limit | 0 | 86 |
+| Exact duplicates | 0 | 0 |
+| Document with most chunks | NATIONAL PROGRAMME (64%) | NATIONAL PROGRAMME (75%) |
+| of kind `list` | 0 | 9 |
+| of kind `table` | 0 | 54 |
+| of kind `text` | 410 | 642 |
+
+Chunk limit: 400 tokens. Histogram (tokens: chunks):
+
+```
+fixed
+       0-49                                0
+      50-99                                1
+    100-199 #                              9
+    200-299                                5
+    300-399 ############################## 395
+    400-599                                0
+    600-999                                0
+      1000+                                0
+structure
+       0-49 #####################          114
+      50-99 ############################## 161
+    100-199 #########################      135
+    200-299 ##################             97
+    300-399 ####################           109
+    400-599 ################               86
+    600-999                                2
+      1000+                                1
+```
+<!-- chunks:end -->
+
+### D11 · My decision
+
+Spot checks (5 per strategy, seed 11). Structure samples 559, 572, 616 and 669 contain a coherent subsection or rule. Sample 558 starts mid-paragraph. Fixed samples 983, 990, 1012, 1038 and 1211 begin inside a long list, table or sentence; sample 990 also lands in the middle of a table.
+
+| # | Strategy | Document, page | Tokens | Makes sense alone? | Problem (cut table, mid-sentence, no section…) |
+|---|---|---|---:|---|---|
+| 1 | structure | NATIONAL PROGRAMME, 168 | 59 | No | Starts mid-paragraph |
+| 2 | structure | NATIONAL PROGRAMME, 168 | 62 | Yes | Subsection heading and rules included |
+| 3 | structure | NATIONAL PROGRAMME, 173 | 201 | Yes | Internal audit requirements stay together |
+| 4 | structure | NATIONAL PROGRAMME, 191 | 161 | Yes | Approval requirements stay together |
+| 5 | structure | NATIONAL PROGRAMME, 212 | 174 | Yes | Penalty factors stay together |
+| 6 | fixed | NATIONAL PROGRAMME, 124 | 398 | No | Starts mid-list; mixes several subsection headings |
+| 7 | fixed | NATIONAL PROGRAMME, 132 | 398 | No | Cuts through a table |
+| 8 | fixed | NATIONAL PROGRAMME, 165 | 399 | No | Starts mid-sentence and continues into a list |
+| 9 | fixed | NATIONAL PROGRAMME, 185 | 397 | No | Starts mid-section and mixes subsections |
+| 10 | fixed | Organic Cotton procedure, 1 | 380 | No | Starts mid-paragraph |
+
+- The answer to “What is the conversion period for perennial crops under NPOP?” is in structure chunk 301 (page 36) and fixed chunk 878 (page 36). Both state that the first harvest may be certified organic after at least three years of organic management; structure keeps the answer under the dedicated duration heading.
+- I chose the **structure** strategy: it had a median of 149 tokens and 106 parent chunks for broader context. Its 86 chunks over 400 tokens (mostly intact tables/code blocks) are a trade-off; spot checks found more coherent sections than fixed, whose median is 398 tokens.
+- Chunk size: **400 tokens**, matching the configured default and keeping ordinary sections compact; larger indivisible tables or code blocks can exceed it.
+
+### One thing that went wrong today, and how I fixed it
+
+`uv run` could not acquire the global uv cache lock, so I used the already-installed workspace `.venv` directly. The focused chunk tests passed (16/16). A full unit-suite run reached fixture setup errors because pytest could not access the Windows temporary directory; the full suite is therefore not verified in this run.
