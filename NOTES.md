@@ -672,3 +672,36 @@ Spot checks (5 per strategy, seed 11). Structure samples 559, 572, 616 and 669 c
 ### One thing that went wrong today, and how I fixed it
 
 `uv run` could not acquire the global uv cache lock, so I used the already-installed workspace `.venv` directly. The focused chunk tests passed (16/16). A full unit-suite run reached fixture setup errors because pytest could not access the Windows temporary directory; the full suite is therefore not verified in this run.
+
+### D12 - Verified local embedding trial
+
+- Prepared isolated local `app_test` from downloaded files: 27 documents parsed, 393 pages; 2 scan-only PDFs failed with `no_text_layer`. Structure chunking produced 751 chunks and 747 distinct chunk texts.
+- First `scripts/embed_corpus.py --limit 32`: embedded 32, estimated 4,384 tokens, 2 requests, 10 seconds.
+- Second `--limit 32` invocation: 32 were already cached and 715 remained; the command embedded the next 32 (estimated 1,595 tokens, 2 requests, 4 seconds). Thus 64 vectors are cached locally. This second run was not a cache-hit-only run because `--limit` caps each run's new embeddings.
+- Full corpus embedding, embedding-model comparison, and model choice remain unmeasured.
+
+## D12 Â· Embedding models compared
+
+<!-- embeddings:start -->
+| Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
+|---|---|---|---|---|---|---|---|
+| gemini-embedding-001 @ 768 | 40% | 0.26 | 705 | 2.2 | 281 | 0.74 | 0.65 |
+| gemini-embedding-2 @ 768 | 40% | 0.24 | 705 | 2.2 | 232 | 0.76 | 0.68 |
+
+Rank of the first right chunk for every question (- = not in the top 20):
+
+| # | Question | gemini-embedding-001 @ 768 | gemini-embedding-2 @ 768 |
+|---|---|---|---|
+| 1 | What is the conversion period for perennial crops under NPOP? | 2 | 2 |
+| 2 | Our 40 turmeric farmers in Erode used chemical fertiliser until last y | 15 | 14 |
+| 3 | What documents should I collect from each of my 40 farmers to apply fo | 2 | 2 |
+| 4 | What records should we maintain to track fertiliser and pesticide usag | 7 | 18 |
+| 5 | How often should our farmer group conduct internal inspections, and wh | 14 | 10 |
+<!-- embeddings:end -->
+
+### D12 - Retrieval set source audit
+
+- Q2: The collected APEDA `Certification Bodies` page (`organic-certification-bodies-1c59f389.html`, p. 1) identifies PGS-India as the system for domestic and local markets. It does not give detailed participant-eligibility criteria. The PGS-India manual remains permission-pending and is not in the corpus.
+- Q5: The same APEDA page (p. 1) says the two systems differ in verification and documentation methods and distinguishes NPOP for export from PGS-India for domestic/local markets. NPOP group certification is described in `NPOP_Eight_Edition_2024.pdf`, p. 185, with implementation details in `npop-procedures-2024-6de50cba.pdf`, p. 53. This supports a high-level comparison only; no PGS manual details were inferred.
+- Q3 and Q8: `NPOP_Eight_Edition_2024.pdf`, Annex 3(1), pp. 109-112, is the fertilising and soil-conditioning input list. It marks a general class of plant-origin by-products as restricted (p. 110), but does not name neem cake. Annex 3(2), p. 112, lists neem preparations as permitted for plant pest and disease control; that provision is not a fertilizer permission. Therefore the corpus does not establish unconditional permission for neem cake as fertilizer. Users must check the precise material and use with their accredited Certification Body.
+- Q6 remains the intentional unanswerable question, so its empty expectation is unchanged. The other nine questions have cited source pages. The model-comparison table above has not been recomputed for this completed source set.

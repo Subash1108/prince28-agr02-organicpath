@@ -37,3 +37,20 @@ Assumptions: 4 characters per token, 400-token chunks, 768-dimension embeddings 
 2. The estimate is about 2 MB of text plus 3 MB of vectors. The free Postgres limit is not in this repository, so confirm the dashboard limit before loading.
 3. Tokens per page (262) is least certain: characters divided by four is only a rough estimate. Measure with the actual embedding tokenizer.
 4. At ten times this target, expect about 3.9 M tokens, Rs 60 embedding cost, 30 MB of vectors and 20 MB of text. Recheck the model price and database limit first.
+
+## Vectors (Day 12)
+
+<!-- vectors:start -->
+Measured today: 705 chunks from 381 pages = 1.9 chunks per page, 136,254 tokens.
+
+| | Today | Full target (1,500 pages) |
+|---|---|---|
+| Chunks | 705 | 2,776 |
+| Vectors at 768 numbers | 2.2 MB | 8.5 MB |
+| The same at 3072 numbers | 8.7 MB | 34.1 MB |
+| The same at 256 numbers | 0.7 MB | 2.8 MB |
+| Embedding everything once, list price | Rs 1.94 | Rs 7.64 |
+
+Rule: memory = chunks x numbers per vector x 4 bytes. Allow the same again for the index.
+For 1,000,000 chunks at 768 numbers: 3.1 GB of vectors.
+<!-- vectors:end -->

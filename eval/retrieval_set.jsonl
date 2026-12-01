@@ -1,0 +1,10 @@
+{"q":"What is the conversion period for perennial crops under NPOP?","expect":[{"doc":"NPOP_Eight_Edition_2024.pdf","page":36}]}
+{"q":"What is PGS-India and who can use it?","expect":[{"doc":"organic-certification-bodies-1c59f389.html","page":1}]}
+{"q":"Is neem cake allowed as an input under NPOP?","expect":[{"doc":"NPOP_Eight_Edition_2024.pdf","page":109},{"doc":"NPOP_Eight_Edition_2024.pdf","page":110},{"doc":"NPOP_Eight_Edition_2024.pdf","page":112}]}
+{"q":"Our 40 turmeric farmers in Erode used chemical fertiliser until last year. Which certification should we choose for export, how long is conversion, and what records must each farmer keep?","expect":[{"doc":"NPOP_Eight_Edition_2024.pdf","page":36},{"doc":"NPOP_Eight_Edition_2024.pdf","page":199},{"doc":"NPOP_Eight_Edition_2024.pdf","page":200}]}
+{"q":"Compare grower-group certification under NPOP with PGS-India.","expect":[{"doc":"organic-certification-bodies-1c59f389.html","page":1},{"doc":"NPOP_Eight_Edition_2024.pdf","page":185},{"doc":"npop-procedures-2024-6de50cba.pdf","page":53}]}
+{"q":"What price will organic turmeric fetch next season?","expect":[]}
+{"q":"What documents should I collect from each of my 40 farmers to apply for organic certification?","expect":[{"doc":"npop-procedures-2024-6de50cba.pdf","page":53},{"doc":"npop-procedures-2024-6de50cba.pdf","page":54},{"doc":"npop-procedures-2024-6de50cba.pdf","page":62}]}
+{"q":"Can our farmer group use neem cake and other organic fertilisers? How do I verify whether they are permitted?","expect":[{"doc":"NPOP_Eight_Edition_2024.pdf","page":109},{"doc":"NPOP_Eight_Edition_2024.pdf","page":110},{"doc":"NPOP_Eight_Edition_2024.pdf","page":111},{"doc":"NPOP_Eight_Edition_2024.pdf","page":112}]}
+{"q":"What records should we maintain to track fertiliser and pesticide usage on every farm?","expect":[{"doc":"NPOP_Eight_Edition_2024.pdf","page":200},{"doc":"npop-procedures-2024-6de50cba.pdf","page":77}]}
+{"q":"How often should our farmer group conduct internal inspections, and what should we check?","expect":[{"doc":"NPOP_Eight_Edition_2024.pdf","page":199},{"doc":"npop-procedures-2024-6de50cba.pdf","page":72}]}

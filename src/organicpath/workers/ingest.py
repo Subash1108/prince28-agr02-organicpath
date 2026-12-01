@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from organicpath.db.chunks import ChunkRepository
 from organicpath.db.models import Document, IngestItem
 from organicpath.ingest.chunk import chunk_pages
+from organicpath.ingest.embed import EmbeddingError, embed_chunks
 from organicpath.ingest.fetch import RETRYABLE, HostGate, Robots, Source, fetch_one
 from organicpath.ingest.parse import ParseError, parse_file
 from organicpath.ingest.store import document_id, save_document, save_failure
@@ -153,6 +154,22 @@ async def process(ctx: dict, session: AsyncSession, item: IngestItem) -> tuple[s
         )
         await chunks.replace(document, settings.chunk_strategy, pieces)
         status = "done"
+    embedder = ctx.get("embedder")
+    if embedder:
+        try:
+            made = await embed_chunks(
+                session,
+                embedder,
+                settings.chunk_strategy,
+                batch=settings.embed_batch,
+                pace=ctx.get("embed_pace"),
+                document_id=document.id,
+            )
+        except EmbeddingError as error:
+            if error.status in (400, 401, 403, 404):
+                raise Permanent(f"embed: {error}") from error
+            raise
+        status = "done" if made["embedded"] else status
     if problem:
         raise Permanent(problem)
     return status, pages
